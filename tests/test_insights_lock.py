@@ -19,7 +19,15 @@ class TestInsightsRebuildLock(unittest.TestCase):
                         self.assertFalse(second)
 
     def test_lock_path_under_instance(self):
-        self.assertTrue(insights_lock_path().endswith(os.path.join("instance", "rebuild-insights.lock")))
+        with patch.dict(os.environ, {"BENCHVIZ_DATA_DIR": ""}):
+            self.assertTrue(insights_lock_path().endswith(os.path.join("instance", "rebuild-insights.lock")))
+
+    def test_lock_path_follows_data_dir_override(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, {"BENCHVIZ_DATA_DIR": tmp}):
+                self.assertEqual(
+                    insights_lock_path(), os.path.join(os.path.abspath(tmp), "rebuild-insights.lock"),
+                )
 
 
 if __name__ == "__main__":

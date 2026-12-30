@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from app._util import project_root
+from app._util import DEFAULT_DATA_DIR_NAME, data_dir
 
 OB_CACHE_GITHUB = "https://github.com/phoronix-test-suite/phoronix-test-suite.git"
 LEGACY_LOCAL_CLONE = "/home/system76/Git/phoronix-test-suite"
@@ -19,30 +19,38 @@ DEFAULT_OB_CACHE_TTL_HOURS = 168
 ObLookupSource = str
 
 
+def _data_root(project_root_path: str | Path | None = None) -> Path:
+    """Data directory holding the OB cache, PTS clone and index.
+
+    An explicit ``project_root_path`` (used by tests) keeps the historical
+    ``<root>/instance`` layout; otherwise the shared data directory is used,
+    which follows ``BENCHVIZ_DATA_DIR`` for split app/data installs.
+    """
+    if project_root_path is not None:
+        return Path(project_root_path) / DEFAULT_DATA_DIR_NAME
+    return Path(data_dir())
+
+
 def default_pts_clone_dir(project_root_path: str | Path | None = None) -> Path:
-    root = Path(project_root_path) if project_root_path else Path(project_root())
     env = os.environ.get("BENCHVIZ_PTS_CLONE_DIR", "").strip()
     if env:
         return Path(env)
-    return root / "instance" / "phoronix-test-suite"
+    return _data_root(project_root_path) / "phoronix-test-suite"
 
 
 def default_ob_cache_dir(project_root_path: str | Path | None = None) -> Path:
-    root = Path(project_root_path) if project_root_path else Path(project_root())
-    return root / "instance" / "ob-cache"
+    return _data_root(project_root_path) / "ob-cache"
 
 
 def default_index_path(project_root_path: str | Path | None = None) -> Path:
-    root = Path(project_root_path) if project_root_path else Path(project_root())
-    return root / "instance" / "ob_cache_index.json"
+    return _data_root(project_root_path) / "ob_cache_index.json"
 
 
 def default_pts_user_path(project_root_path: str | Path | None = None) -> Path:
     env = os.environ.get("BENCHVIZ_PTS_USER_PATH", "").strip()
     if env:
         return Path(env.rstrip("/"))
-    root = Path(project_root_path) if project_root_path else Path(project_root())
-    return root / "instance" / "pts-user"
+    return _data_root(project_root_path) / "pts-user"
 
 
 def pts_user_path_override_value(project_root_path: str | Path | None = None) -> str:

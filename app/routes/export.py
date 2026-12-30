@@ -6,11 +6,26 @@ import os
 import secrets
 
 from flask import (
-    Blueprint, current_app, flash, jsonify, redirect,
+    Blueprint, abort, flash, jsonify, redirect,
     render_template, request, send_file, url_for,
 )
 
+from app._util import ensure_data_dir
+
 bp = Blueprint("export", __name__)
+
+
+def _exports_dir() -> str:
+    """Directory holding generated comparison slides.
+
+    Lives in the data directory (not under ``static/``) so a split install can keep
+    generated artifacts on the data volume while the app tree stays code-only.
+    """
+    return ensure_data_dir('exports')
+
+
+def _slide_path(export_id: str) -> str:
+    return os.path.join(_exports_dir(), f'{export_id}.png')
 
 
 @bp.route('/export/slide', methods=['POST'])
@@ -29,8 +44,7 @@ def export_slide():
     except Exception:
         return jsonify({"error": "Invalid image payload"}), 400
 
-    exports_dir = os.path.join(current_app.static_folder, 'exports')
-    os.makedirs(exports_dir, exist_ok=True)
+    exports_dir = _exports_dir()
 
     export_id = secrets.token_hex(8)
     filename = f'{export_id}.png'
@@ -38,7 +52,7 @@ def export_slide():
     with open(filepath, 'wb') as f:
         f.write(binary)
 
-    image_url = url_for('static', filename=f'exports/{filename}')
+    image_url = url_for('.slide_image', export_id=export_id)
     view_url = url_for('.view_export_slide', export_id=export_id)
 
     return jsonify({"id": export_id, "image_url": image_url, "view_url": view_url})
@@ -46,8 +60,7 @@ def export_slide():
 
 @bp.route('/export/slide/<string:export_id>')
 def view_export_slide(export_id):
-    filename = f'{export_id}.png'
-    filepath = os.path.join(current_app.static_folder, 'exports', filename)
+    filepath = _slide_path(export_id)
     if not os.path.exists(filepath):
         flash('Export not found.', 'error')
         return redirect(url_for('pages.compare'))
@@ -55,15 +68,24 @@ def view_export_slide(export_id):
     ua = (request.user_agent.string or '').lower()
     if 'chrome' in ua and 'firefox' not in ua:
         flash('Note: exported slide downloads tend to work more reliably in Firefox than in Chrome.', 'info')
-    image_url = url_for('static', filename=f'exports/{filename}')
+
+    image_url = url_for('.slide_image', export_id=export_id)
     download_url = url_for('.download_export_slide', export_id=export_id)
     return render_template('export_slide.html', image_url=image_url, export_id=export_id, download_url=download_url)
 
 
+@bp.route('/export/slide/<string:export_id>/image')
+def slide_image(export_id):
+    """Serve the slide PNG from the data directory (it is no longer a static file)."""
+    filepath = _slide_path(export_id)
+    if not os.path.exists(filepath):
+        abort(404)
+    return send_file(filepath, mimetype='image/png')
+
+
 @bp.route('/export/slide/<string:export_id>/delete', methods=['POST'])
 def delete_export_slide(export_id):
-    filename = f'{export_id}.png'
-    filepath = os.path.join(current_app.static_folder, 'exports', filename)
+    filepath = _slide_path(export_id)
     if os.path.exists(filepath):
         try:
             os.remove(filepath)
@@ -77,8 +99,7 @@ def delete_export_slide(export_id):
 
 @bp.route('/export/slide/<string:export_id>/download')
 def download_export_slide(export_id):
-    filename = f'{export_id}.png'
-    filepath = os.path.join(current_app.static_folder, 'exports', filename)
+    filepath = _slide_path(export_id)
     if not os.path.exists(filepath):
         flash('Export not found.', 'error')
         return redirect(url_for('.list_export_slides'))
@@ -92,7 +113,7 @@ def download_export_slide(export_id):
 
 @bp.route('/export/slides')
 def list_export_slides():
-    exports_dir = os.path.join(current_app.static_folder, 'exports')
+    exports_dir = _exports_dir()
     exports = []
     if os.path.isdir(exports_dir):
         for name in sorted(os.listdir(exports_dir), reverse=True):
@@ -107,7 +128,7 @@ def list_export_slides():
                 created_at = None
             exports.append({
                 'id': export_id,
-                'image_url': url_for('static', filename=f'exports/{name}'),
+                'image_url': url_for('.slide_image', export_id=export_id),
                 'view_url': url_for('.view_export_slide', export_id=export_id),
                 'created_at': created_at,
             })

@@ -3511,7 +3511,7 @@
                 const dataUrl = slide.toDataURL('image/png');
                 console.log('[benchviz-export] Generated PNG data URL, length=', dataUrl.length);
 
-                // Post the PNG to the backend, which saves it under static/exports
+                // Post the PNG to the backend, which saves it under the data directory
                 // and returns URLs for viewing/saving from a normal <img> page.
                 const formData = new FormData();
                 formData.append('image', dataUrl);

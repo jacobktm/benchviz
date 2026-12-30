@@ -1,9 +1,12 @@
-from flask import Flask
 import os
 import sqlite3
+
+from flask import Flask
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import event, inspect, text
 from sqlalchemy.engine import Engine
+
+from app._util import data_path
 
 db = SQLAlchemy()
 
@@ -259,12 +262,11 @@ def create_app():
     # Use an absolute path so the DB is consistent regardless of current working directory
     # (important for systemd service vs CLI commands).
     # Allow explicit override via env var (e.g. systemd service or production deploy).
+    # Without an override the DB lives in the data directory: <app>/instance by default,
+    # or $BENCHVIZ_DATA_DIR when app and data are installed on separate trees.
     db_path = os.environ.get('BENCHVIZ_DB_PATH')
     if not db_path:
-        project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        instance_dir = os.path.join(project_root, 'instance')
-        os.makedirs(instance_dir, exist_ok=True)
-        db_path = os.path.join(instance_dir, 'benchmarks.db')
+        db_path = data_path('benchmarks.db', create_parent=True)
     app.config['SQLALCHEMY_DATABASE_URI'] = f"sqlite:///{db_path}"
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
     app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {

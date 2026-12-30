@@ -12,7 +12,9 @@ if [ ! -x "$PYTHON_BIN" ]; then
   exit 1
 fi
 
-LOCKFILE="${PROJECT_ROOT}/instance/rebuild-insights.lock"
+# Lock file lives with the other runtime data: $BENCHVIZ_DATA_DIR when set (split
+# app/data install), otherwise <project root>/instance.
+LOCKFILE="${BENCHVIZ_DATA_DIR:-${PROJECT_ROOT}/instance}/rebuild-insights.lock"
 mkdir -p "$(dirname "$LOCKFILE")"
 exec 9>"$LOCKFILE"
 if ! flock -n 9; then

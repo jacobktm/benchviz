@@ -24,6 +24,13 @@ if [[ "$INSTALL_AS_SERVICE" =~ ^[Yy]$ ]]; then
   INSTALL_ROOT="${INSTALL_ROOT:-$DEFAULT_INSTALL_ROOT}"
   SERVICE_USER="benchviz"
 
+  # Runtime data (database, OpenBenchmarking cache, PTS clone) can live on a separate
+  # volume from the application, e.g. /srv/hub-app/benchviz + /srv/hub-store/benchviz.
+  DEFAULT_DATA_ROOT="${INSTALL_ROOT}/instance"
+  read -r -p "Data directory for database + caches [${DEFAULT_DATA_ROOT}]: " DATA_ROOT
+  DATA_ROOT="${DATA_ROOT:-$DEFAULT_DATA_ROOT}"
+  export BENCHVIZ_DATA_DIR="$DATA_ROOT"
+
   if ! id -u "${SERVICE_USER}" >/dev/null 2>&1; then
     echo "Creating service user '${SERVICE_USER}'..."
     if command -v adduser >/dev/null 2>&1; then
@@ -37,17 +44,25 @@ if [[ "$INSTALL_AS_SERVICE" =~ ^[Yy]$ ]]; then
   mkdir -p "$INSTALL_ROOT"
   chown "${SERVICE_USER}:${SERVICE_USER}" "$INSTALL_ROOT"
 
+  if [ "$DATA_ROOT" != "${INSTALL_ROOT}/instance" ]; then
+    echo "Preparing data directory '$DATA_ROOT' (owner: ${SERVICE_USER})..."
+    mkdir -p "$DATA_ROOT"
+    chown "${SERVICE_USER}:${SERVICE_USER}" "$DATA_ROOT"
+  fi
+
   RSYNC_CHOWN=()
   if rsync --help 2>&1 | grep -q -- '--chown'; then
     RSYNC_CHOWN=(--chown="${SERVICE_USER}:${SERVICE_USER}")
   fi
 
+  # With data on a separate volume, never carry the leftover in-tree instance/ dir over.
+  RSYNC_EXCLUDES=(--exclude 'venv' --exclude '.git' --exclude 'instance/benchmarks.db' --exclude 'benchmarks/*.xml')
+  if [ "$DATA_ROOT" != "${INSTALL_ROOT}/instance" ]; then
+    RSYNC_EXCLUDES+=(--exclude 'instance')
+  fi
+
   if command -v rsync >/dev/null 2>&1; then
-    rsync -a "${RSYNC_CHOWN[@]}" \
-      --exclude 'venv' \
-      --exclude '.git' \
-      --exclude 'instance/benchmarks.db' \
-      --exclude 'benchmarks/*.xml' \
+    rsync -a "${RSYNC_CHOWN[@]}" "${RSYNC_EXCLUDES[@]}" \
       "$PROJECT_ROOT"/ "$INSTALL_ROOT"/
     if [ "${#RSYNC_CHOWN[@]}" -eq 0 ]; then
       chown -R "${SERVICE_USER}:${SERVICE_USER}" "$INSTALL_ROOT"
@@ -57,6 +72,9 @@ if [[ "$INSTALL_AS_SERVICE" =~ ^[Yy]$ ]]; then
     rm -rf "$INSTALL_ROOT/venv" "$INSTALL_ROOT/.git"
     rm -f "$INSTALL_ROOT/instance/benchmarks.db" 2>/dev/null || true
     rm -f "$INSTALL_ROOT"/benchmarks/*.xml 2>/dev/null || true
+    if [ "$DATA_ROOT" != "${INSTALL_ROOT}/instance" ]; then
+      rm -rf "$INSTALL_ROOT/instance"
+    fi
     chown -R "${SERVICE_USER}:${SERVICE_USER}" "$INSTALL_ROOT"
   fi
 
@@ -130,19 +148,20 @@ if [[ "$INSTALL_AS_SERVICE" =~ ^[Yy]$ ]]; then
 
   BENCHVIZ_PROJECT_ROOT="$PROJECT_ROOT" \
     BENCHVIZ_DEFAULT_SERVICE_USER="$SERVICE_USER" \
+    BENCHVIZ_DATA_DIR="$DATA_ROOT" \
     BENCHVIZ_NONINTERACTIVE=1 \
     BENCHVIZ_SKIP_OB_TIMER=1 \
     ./install_systemd_service.sh
 
   echo
-  echo "Pausing benchviz.service briefly for instance directory maintenance..."
+  echo "Pausing benchviz.service briefly for data directory maintenance..."
   systemctl stop benchviz.service || true
 
   echo
-  echo "Preparing instance directory ownership..."
-  # Prior failed runs may have left root-owned files under instance/ (git dubious ownership).
-  mkdir -p "${PROJECT_ROOT}/instance/pts-user"
-  chown -R "${SERVICE_USER}:${SERVICE_USER}" "${PROJECT_ROOT}/instance"
+  echo "Preparing data directory ownership..."
+  # Prior failed runs may have left root-owned files in the data dir (git dubious ownership).
+  mkdir -p "${DATA_ROOT}/pts-user"
+  chown -R "${SERVICE_USER}:${SERVICE_USER}" "${DATA_ROOT}"
   # Remove PTS dirs from older BenchViz bug (PTS_USER_PATH_OVERRIDE missing trailing slash).
   for stale in \
     pts-useropenbenchmarking.org \
@@ -154,7 +173,7 @@ if [[ "$INSTALL_AS_SERVICE" =~ ^[Yy]$ ]]; then
     pts-usercore.pt2so \
     pts-usergraph-config.json \
     pts-useruser-config.xml; do
-    rm -rf "${PROJECT_ROOT}/instance/${stale}" 2>/dev/null || true
+    rm -rf "${DATA_ROOT}/${stale}" 2>/dev/null || true
   done
 
   echo
@@ -166,6 +185,7 @@ if [[ "$INSTALL_AS_SERVICE" =~ ^[Yy]$ ]]; then
   if ! sudo -u "${SERVICE_USER}" bash -c "
     cd \"${PROJECT_ROOT}\" &&
     export FLASK_APP=\"${PROJECT_ROOT}/app_main.py\" &&
+    export BENCHVIZ_DATA_DIR=\"${DATA_ROOT}\" &&
     \"${PROJECT_ROOT}/venv/bin/python\" -m flask sync-openbenchmarking-cache --skip-live-fetch
   "; then
     echo "Warning: OpenBenchmarking cache seed failed (check git/network/php)."
@@ -175,11 +195,11 @@ if [[ "$INSTALL_AS_SERVICE" =~ ^[Yy]$ ]]; then
 
   echo
   echo "Rebuilding performance insights (incremental; runs alongside benchviz.service)..."
-  if ! sudo -u "${SERVICE_USER}" nice -n 10 bash "${PROJECT_ROOT}/scripts/rebuild_insights.sh"; then
+  if ! sudo -u "${SERVICE_USER}" env BENCHVIZ_DATA_DIR="${DATA_ROOT}" nice -n 10 bash "${PROJECT_ROOT}/scripts/rebuild_insights.sh"; then
     echo "Warning: Insights rebuild failed (database may be empty, locked, or missing ML dependencies)."
     echo "Retry after uploads with:"
     echo "  sudo systemctl start benchviz-rebuild-insights.service"
-    echo "Or: sudo -u ${SERVICE_USER} bash -c 'cd ${PROJECT_ROOT} && venv/bin/python -m flask rebuild-all-insights'"
+    echo "Or: sudo -u ${SERVICE_USER} env BENCHVIZ_DATA_DIR=${DATA_ROOT} bash -c 'cd ${PROJECT_ROOT} && venv/bin/python -m flask rebuild-all-insights'"
     echo "Full rebuild: add --full or set BENCHVIZ_INSIGHTS_REBUILD_FULL=1"
   fi
 
@@ -187,6 +207,7 @@ if [[ "$INSTALL_AS_SERVICE" =~ ^[Yy]$ ]]; then
   echo "Installing periodic OpenBenchmarking cache sync timer (every 24h)..."
   BENCHVIZ_PROJECT_ROOT="$PROJECT_ROOT" \
     BENCHVIZ_DEFAULT_SERVICE_USER="$SERVICE_USER" \
+    BENCHVIZ_DATA_DIR="$DATA_ROOT" \
     BENCHVIZ_OB_SYNC_INTERVAL_HOURS="24" \
     ./install_systemd_ob_cache_timer.sh
 
@@ -194,11 +215,14 @@ if [[ "$INSTALL_AS_SERVICE" =~ ^[Yy]$ ]]; then
   echo "Installing periodic insights rebuild timer (every 1h; safe while benchviz is running)..."
   BENCHVIZ_PROJECT_ROOT="$PROJECT_ROOT" \
     BENCHVIZ_DEFAULT_SERVICE_USER="$SERVICE_USER" \
+    BENCHVIZ_DATA_DIR="$DATA_ROOT" \
     BENCHVIZ_INSIGHTS_REBUILD_INTERVAL_HOURS="1" \
     ./install_systemd_insights_timer.sh
 
   echo
   echo "Service setup complete."
+  echo "  App directory:  ${PROJECT_ROOT}"
+  echo "  Data directory: ${DATA_ROOT}"
   echo "  sudo systemctl status benchviz.service"
   echo "  sudo systemctl status benchviz-sync-ob-cache.timer"
   echo "  sudo systemctl status benchviz-rebuild-insights.timer"

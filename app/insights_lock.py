@@ -7,16 +7,17 @@ import os
 from contextlib import contextmanager
 from typing import Iterator
 
+from app._util import data_path
+
 
 def insights_lock_path() -> str:
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(root, "instance", "rebuild-insights.lock")
+    return data_path("rebuild-insights.lock")
 
 
 @contextmanager
 def insights_rebuild_lock(*, block: bool = False) -> Iterator[bool]:
     """
-    Acquire an exclusive flock on instance/rebuild-insights.lock.
+    Acquire an exclusive flock on rebuild-insights.lock in the data directory.
 
     Yields True when the lock was acquired, False when another rebuild is running
     (non-blocking mode only).

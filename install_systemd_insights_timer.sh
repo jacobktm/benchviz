@@ -60,6 +60,12 @@ fi
 
 SERVICE_NAME="benchviz-rebuild-insights"
 
+EXTRA_UNIT_LINES=""
+if [ -n "${BENCHVIZ_DATA_DIR:-}" ]; then
+  EXTRA_UNIT_LINES="RequiresMountsFor=${BENCHVIZ_DATA_DIR}
+Environment=BENCHVIZ_DATA_DIR=${BENCHVIZ_DATA_DIR}"
+fi
+
 SERVICE_UNIT="[Unit]
 Description=Rebuild BenchViz performance and ML insights
 After=network-online.target benchviz.service
@@ -70,6 +76,7 @@ Type=oneshot
 User=${SERVICE_USER}
 WorkingDirectory=${PROJECT_ROOT}
 Environment=PYTHONUNBUFFERED=1
+${EXTRA_UNIT_LINES}
 ExecStart=${REBUILD_SCRIPT}
 "
 

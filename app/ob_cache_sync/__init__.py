@@ -1,3 +1,5 @@
+from app._util import project_root
+
 from app.ob_cache_sync._data import (
     build_ob_cache_index,
     ensure_fallback_buckets,
@@ -16,7 +18,6 @@ from app.ob_cache_sync._paths import (
     default_ob_cache_dir,
     default_pts_clone_dir,
     ob_cache_ttl_seconds,
-    project_root,
 )
 from app.ob_cache_sync._sync import (
     sync_ob_cache,

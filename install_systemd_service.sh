@@ -73,9 +73,26 @@ if [ ! -x "$PYTHON_BIN" ]; then
   exit 1
 fi
 
+# Optional: keep runtime data (SQLite database, OpenBenchmarking cache, PTS clone,
+# lock files) outside the application tree, e.g. /srv/hub-store/benchviz on a host
+# where /srv/hub-app is the code volume.
+DATA_DIR="${BENCHVIZ_DATA_DIR:-}"
+if [ -z "$DATA_DIR" ] && [[ "${BENCHVIZ_NONINTERACTIVE:-}" != "1" ]]; then
+  read -r -p "Data directory for database + caches [blank = ${PROJECT_ROOT}/instance]: " DATA_DIR
+fi
+
+EXTRA_UNIT_LINES=""
+if [ -n "$DATA_DIR" ]; then
+  mkdir -p "$DATA_DIR"
+  chown "${SERVICE_USER}:${SERVICE_USER}" "$DATA_DIR"
+  EXTRA_UNIT_LINES="RequiresMountsFor=${DATA_DIR}
+Environment=BENCHVIZ_DATA_DIR=${DATA_DIR}"
+fi
+
 UNIT_FILE_CONTENT="[Unit]
 Description=BenchViz Flask application
 After=network.target
+${EXTRA_UNIT_LINES}
 
 [Service]
 Type=simple
@@ -93,6 +110,9 @@ WantedBy=multi-user.target
 "
 
 echo "This script will write /etc/systemd/system/${SERVICE_NAME}.service and enable/start it."
+if [ -n "$DATA_DIR" ]; then
+  echo "Runtime data will live in '${DATA_DIR}' (owned by ${SERVICE_USER})."
+fi
 echo "You will be prompted for sudo privileges."
 
 echo "$UNIT_FILE_CONTENT" | sudo tee "/etc/systemd/system/${SERVICE_NAME}.service" >/dev/null

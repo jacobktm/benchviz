@@ -58,6 +58,12 @@ fi
 SERVICE_NAME="benchviz-sync-ob-cache"
 FLASK_APP="${PROJECT_ROOT}/app_main.py"
 
+EXTRA_UNIT_LINES=""
+if [ -n "${BENCHVIZ_DATA_DIR:-}" ]; then
+  EXTRA_UNIT_LINES="RequiresMountsFor=${BENCHVIZ_DATA_DIR}
+Environment=BENCHVIZ_DATA_DIR=${BENCHVIZ_DATA_DIR}"
+fi
+
 SERVICE_UNIT="[Unit]
 Description=Refresh BenchViz OpenBenchmarking cache from Phoronix Test Suite
 After=network-online.target
@@ -69,6 +75,7 @@ User=${SERVICE_USER}
 WorkingDirectory=${PROJECT_ROOT}
 Environment=PYTHONUNBUFFERED=1
 Environment=FLASK_APP=${FLASK_APP}
+${EXTRA_UNIT_LINES}
 ExecStart=${PYTHON_BIN} -m flask sync-openbenchmarking-cache --skip-live-fetch
 "
 

@@ -29,7 +29,14 @@ BenchViz is a Flask-based web application for visualizing and analyzing Phoronix
 | `npm test` | Run Vitest JS unit tests (compare-utils, etc.) |
 | `npm run test:watch` | Run Vitest in watch mode |
 
-**Environment variables**: `BENCHVIZ_OB_LIVE_ON_COMPARE`, `BENCHVIZ_OB_LIVE_FETCH`, `BENCHVIZ_INSIGHTS_REBUILD_FULL`, `BENCHVIZ_DEBUG`, `BENCHVIZ_RELOADER`, `BENCHVIZ_HOST`, `BENCHVIZ_PORT`.
+**Environment variables**: `BENCHVIZ_DATA_DIR` (relocates all runtime data — DB, OB cache, PTS clone, locks — out of the app tree), `BENCHVIZ_DB_PATH`, `BENCHVIZ_OB_LIVE_ON_COMPARE`, `BENCHVIZ_OB_LIVE_FETCH`, `BENCHVIZ_INSIGHTS_REBUILD_FULL`, `BENCHVIZ_DEBUG`, `BENCHVIZ_RELOADER`, `BENCHVIZ_HOST`, `BENCHVIZ_PORT`.
+
+**Runtime data locations**: every writable path is resolved through `app._util.data_dir()`
+— `<project root>/instance` by default, or `$BENCHVIZ_DATA_DIR` when the app and its data
+are installed on separate trees (e.g. app in `/srv/hub-app/benchviz`, data in
+`/srv/hub-store/benchviz`). The database, `ob-cache/`, `phoronix-test-suite/`, `pts-user/`,
+`ob_cache_index.json`, `sensor_baselines_cache.json`, `rebuild-insights.lock` and generated
+`exports/` all live under that directory.
 
 ## Project Structure
 

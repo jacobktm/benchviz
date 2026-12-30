@@ -21,6 +21,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import joinedload
 
 from app import db
+from app._util import data_path
 from app.components import get_system_components, hardware_rank_match_key
 from app.models import Benchmark, BenchmarkResult, System
 from app.sensor_quality import (
@@ -233,8 +234,7 @@ class HardwareSensorBaselineIndex:
 
 
 def _sensor_baselines_cache_path() -> str:
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(root, "instance", "sensor_baselines_cache.json")
+    return data_path("sensor_baselines_cache.json")
 
 
 def _build_range_baseline(
